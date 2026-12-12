@@ -121,15 +121,15 @@
 (() => {
   // ---------- 규칙 ----------
   const LIMIT = 10;                 // 한 판 제한 시간(초)
-  const HI = 9, LO = 4;             // 흔들기 한 번 = 세기가 HI 를 넘었다가 LO 아래로 내려올 때
+  const HI = 7, LO = 3;             // 흔들기 한 번 = 세기가 HI 를 넘었다가 LO 아래로 내려올 때
   const OVERHEAT = 55;              // 이보다 세면 과열
-  const HIT = 3.6;                  // 흔들기 한 번에 차는 기본 양(%)
-  const TAP_HIT = 2.3;              // 버튼 한 번
+  const HIT = 5;                    // 흔들기 한 번에 차는 기본 양(%)
+  const TAP_HIT = 3;                // 버튼 한 번
   const TAP_GAP = 85;               // 버튼은 이 간격(ms)보다 빨리 눌러도 안 쳐 준다
   const COMBO_GAP = 450;            // 이 시간 안에 다음 흔들기가 오면 콤보
   const FEVER_AT = 15;              // 콤보가 이만큼이면 피버
   const STAGES = 7;
-  const drainOf = s => 5 + (s - 1) * 1.4;    // 단계마다 게이지가 더 빨리 빠진다(%/초)
+  const drainOf = s => 3.5 + (s - 1) * 1;    // 단계마다 게이지가 더 빨리 빠진다(%/초)
 
   const $ = id => document.getElementById(id);
   const fill = $('fill'), pct = $('pct'), timer = $('timer'), mode = $('mode'), stageEl = $('stage'), bottle = $('bottle');
