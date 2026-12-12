@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>흔들어 커밋!</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --text:#f1f5f9; --muted:#94a3b8; --accent:#22c55e; --warn:#f59e0b; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif; -webkit-user-select:none; user-select:none; }
+  main { max-width:420px; margin:0 auto; padding:24px 16px; min-height:100%; display:flex; flex-direction:column; gap:16px; }
+  h1 { margin:0; font-size:1.7rem; }
+  .sub { margin:0; color:var(--muted); }
+  .card { background:var(--card); border-radius:16px; padding:16px; }
+  .gauge { position:relative; height:220px; width:90px; margin:8px auto; border-radius:45px; background:#0b1220; overflow:hidden; border:3px solid #334155; }
+  .fill { position:absolute; bottom:0; left:0; right:0; height:0%; background:linear-gradient(0deg, var(--accent), #a3e635); transition:height .08s linear; }
+  .pct { text-align:center; font-size:2.2rem; font-weight:800; }
+  .row { display:flex; justify-content:space-between; color:var(--muted); font-size:.95rem; }
+  button { font:inherit; border:0; border-radius:12px; padding:14px; font-size:1.05rem; font-weight:700; cursor:pointer; touch-action:manipulation; }
+  .primary { background:var(--accent); color:#052e16; }
+  .tap { background:var(--warn); color:#3b1d00; font-size:1.3rem; padding:22px; }
+  .ghost { background:#334155; color:var(--text); }
+  .hidden { display:none !important; }
+  .shake { animation: wob .12s linear; }
+  @keyframes wob { 25%{transform:translateX(-6px) rotate(-2deg)} 75%{transform:translateX(6px) rotate(2deg)} }
+  .flash { animation: fl .6s ease; }
+  @keyframes fl { 0%{background:#14532d} 100%{background:var(--card)} }
+  code { display:block; white-space:pre-wrap; word-break:break-all; background:#0b1220; padding:12px; border-radius:10px; color:#a7f3d0; font-size:.9rem; }
+  .note { color:var(--muted); font-size:.85rem; margin:0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>📳 흔들어 커밋!</h1>
+    <p class="sub">10초 안에 휴대폰을 흔들어 게이지를 100%로 채우면, 오늘의 커밋 메시지가 만들어져요.</p>
+  </header>
+
+  <section class="card" id="stage">
+    <div class="gauge"><div class="fill" id="fill"></div></div>
+    <div class="pct" id="pct">0%</div>
+    <div class="row"><span id="mode">준비</span><span id="timer">10.0초</span></div>
+  </section>
+
+  <button class="primary" id="start">시작하기</button>
+  <button class="tap hidden" id="tap">여기를 연타! 👊</button>
+
+  <section class="card hidden" id="result">
+    <p id="resultTitle" style="margin:0 0 8px;font-weight:700"></p>
+    <code id="msg"></code>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="ghost" id="copy" style="flex:1">복사</button>
+      <button class="primary" id="again" style="flex:1">다시 하기</button>
+    </div>
+  </section>
+
+  <p class="note" id="hint">휴대폰에서는 흔들기, 컴퓨터나 센서 권한이 없을 때는 버튼 연타로 플레이해요. 안드로이드에서는 성공하면 진동도 와요.</p>
+</main>
+
+<script>
+(() => {
+  const LIMIT = 10;          // 제한 시간(초)
+  const SHAKE_MIN = 14;      // 이 세기(m/s²) 넘게 흔들려야 점수
+  const $ = id => document.getElementById(id);
+  const fill = $('fill'), pct = $('pct'), timer = $('timer'), mode = $('mode');
+  let level = 0, playing = false, startAt = 0, raf = 0, useSensor = false, lastBuzz = 0;
+
+  const vibrate = p => { if (navigator.vibrate) navigator.vibrate(p); };
+
+  function setLevel(v) {
+    level = Math.max(0, Math.min(100, v));
+    fill.style.height = level + '%';
+    pct.textContent = Math.floor(level) + '%';
+    if (level >= 100) finish(true);
+  }
+
+  function onMotion(e) {
+    if (!playing) return;
+    const a = e.accelerationIncludingGravity || e.acceleration;
+    if (!a) return;
+    const g = Math.sqrt((a.x || 0) ** 2 + (a.y || 0) ** 2 + (a.z || 0) ** 2);
+    if (g > SHAKE_MIN) {
+      setLevel(level + (g - SHAKE_MIN) * 0.35);
+      const now = performance.now();
+      if (now - lastBuzz > 180) { vibrate(15); lastBuzz = now; $('stage').classList.remove('shake'); void $('stage').offsetWidth; $('stage').classList.add('shake'); }
+    }
+  }
+
+  async function askSensor() {
+    if (typeof DeviceMotionEvent === 'undefined') return false;
+    // 아이폰: 버튼을 누른 뒤에만 권한을 물을 수 있다
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
+      try { return (await DeviceMotionEvent.requestPermission()) === 'granted'; } catch { return false; }
+    }
+    return 'ondevicemotion' in window && window.isSecureContext;
+  }
+
+  function tick() {
+    const left = Math.max(0, LIMIT - (performance.now() - startAt) / 1000);
+    timer.textContent = left.toFixed(1) + '초';
+    if (left <= 0) return finish(false);
+    if (!useSensor) setLevel(level - 0.25);   // 버튼 모드는 가만있으면 조금씩 줄어든다
+    raf = requestAnimationFrame(tick);
+  }
+
+  async function start() {
+    useSensor = await askSensor();
+    const isTouch = matchMedia('(pointer: coarse)').matches;
+    mode.textContent = useSensor && isTouch ? '흔들기 모드' : '버튼 모드';
+    if (!(useSensor && isTouch)) useSensor = false;
+    $('tap').classList.toggle('hidden', useSensor);
+    $('start').classList.add('hidden');
+    $('result').classList.add('hidden');
+    setLevel(0);
+    playing = true;
+    startAt = performance.now();
+    raf = requestAnimationFrame(tick);
+  }
+
+  const VERBS = ['feat', 'fix', 'perf', 'chore', 'style'];
+  const THINGS = ['게이지를 끝까지 채움', '손목 근육 최적화', '흔들림 감지 정확도 향상', '커피 대신 진동으로 각성', '중력 가속도 재정의'];
+  function commitMessage(sec) {
+    const v = VERBS[Math.floor(Math.random() * VERBS.length)];
+    const t = THINGS[Math.floor(Math.random() * THINGS.length)];
+    return `${v}: ${t} (${sec.toFixed(1)}초, ${mode.textContent})\n\n10초 안에 100% 달성. 흔들어 커밋! 에서 만든 메시지`;
+  }
+
+  function finish(win) {
+    if (!playing) return;
+    playing = false;
+    cancelAnimationFrame(raf);
+    $('tap').classList.add('hidden');
+    $('start').classList.remove('hidden');
+    $('start').textContent = '다시 시작';
+    const sec = (performance.now() - startAt) / 1000;
+    $('result').classList.remove('hidden');
+    if (win) {
+      vibrate([80, 60, 160]);
+      $('stage').classList.add('flash');
+      setTimeout(() => $('stage').classList.remove('flash'), 600);
+      $('resultTitle').textContent = '🎉 성공! 오늘의 커밋 메시지';
+      $('msg').textContent = commitMessage(sec);
+      $('copy').classList.remove('hidden');
+    } else {
+      $('resultTitle').textContent = `⏱ 시간 초과 — ${Math.floor(level)}%까지 채웠어요`;
+      $('msg').textContent = 'git commit -m "wip: 조금만 더 흔들기"';
+      $('copy').classList.add('hidden');
+    }
+  }
+
+  $('start').addEventListener('click', start);
+  $('again').addEventListener('click', start);
+  $('tap').addEventListener('pointerdown', () => { if (playing) { setLevel(level + 4.5); vibrate(10); } });
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('msg').textContent); $('copy').textContent = '복사됨 ✓'; }
+    catch { $('copy').textContent = '길게 눌러 복사'; }
+    setTimeout(() => { $('copy').textContent = '복사'; }, 1500);
+  });
+  window.addEventListener('devicemotion', onMotion);
+})();
+</script>
+</body>
+</html>
